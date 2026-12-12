@@ -1,6 +1,6 @@
 # Solana Stablecoin Standard (SSS)
 
-[![Tests passing](https://img.shields.io/badge/Tests-Passing-brightgreen.svg)](#)
+[![CI](https://github.com/AryaSingh22/solana-stablecoin-standard/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/AryaSingh22/solana-stablecoin-standard/actions/workflows/ci.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue.svg)](#)
 [![Fuzzed](https://img.shields.io/badge/Fuzz_Tested-Trident-orange.svg)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
