@@ -49,10 +49,9 @@ jobs:
             target/
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
 
+      # Prebuilt binary: anchor-cli 0.30.1 locks a `time` version that current Rust cannot compile
       - name: Install Anchor CLI
-        run: |
-          cargo install --git https://github.com/coral-xyz/anchor \
-            --tag v0.30.1 anchor-cli
+        run: npm install -g @coral-xyz/anchor-cli@0.30.1
 
       - name: Build programs
         run: |
