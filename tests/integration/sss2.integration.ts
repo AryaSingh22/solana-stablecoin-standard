@@ -44,7 +44,12 @@ const ROLE_SEIZER = 5;
 const HOOK_PROGRAM_ID = new PublicKey("2wcwbEsw7rZ2t36qaDujHUc9HHrg3f5m4opcSHpixNUv");
 
 describe("SSS-2 Integration Test — Full Compliance Lifecycle", () => {
-    const provider = anchor.AnchorProvider.env();
+    // Wait for "confirmed", because the token account checks below read at that commitment
+    const env = anchor.AnchorProvider.env();
+    const provider = new anchor.AnchorProvider(env.connection, env.wallet, {
+        commitment: "confirmed",
+        preflightCommitment: "confirmed",
+    });
     anchor.setProvider(provider);
 
     const program = anchor.workspace.SssToken as Program;

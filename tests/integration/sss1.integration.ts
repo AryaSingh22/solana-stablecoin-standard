@@ -39,7 +39,12 @@ const ROLE_BURNER = 2;
 const ROLE_PAUSER = 3;
 
 describe("SSS-1 Integration Test — Full Lifecycle", () => {
-    const provider = anchor.AnchorProvider.env();
+    // Wait for "confirmed", because the token account checks below read at that commitment
+    const env = anchor.AnchorProvider.env();
+    const provider = new anchor.AnchorProvider(env.connection, env.wallet, {
+        commitment: "confirmed",
+        preflightCommitment: "confirmed",
+    });
     anchor.setProvider(provider);
 
     const program = anchor.workspace.SssToken as Program;
