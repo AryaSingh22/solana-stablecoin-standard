@@ -52,12 +52,16 @@ jobs:
           mkdir -p ~/.config/solana
           $GITHUB_WORKSPACE/solana-release/bin/solana-keygen new --no-bip39-passphrase --outfile ~/.config/solana/id.json
           $GITHUB_WORKSPACE/solana-release/bin/solana config set --url localhost
+          # Anchor.toml reads the provider wallet from ./test-keypair.json
+          cp ~/.config/solana/id.json ./test-keypair.json
 
       - name: Build programs
         run: anchor build
 
       - name: Run anchor tests
-        run: anchor test 2>&1 | tee evidence/logs/anchor-test-ci.txt
+        run: |
+          set -o pipefail
+          anchor test 2>&1 | tee evidence/logs/anchor-test-ci.txt
 
       - name: Upload test results
         if: always()
