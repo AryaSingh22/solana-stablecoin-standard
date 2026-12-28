@@ -87,7 +87,7 @@ Is Transfer Hook enabled for this Mint? ──YES──► Call TransferHook.exe
 
 ### Compliance Seize Flow
 
-1. **Law Enforcement/Admin** uses CLI/SDK: `sss-token seize <frozen_account> <amount>`
+1. **Law Enforcement/Admin** uses CLI/SDK: `sss-token seize` (always takes the whole balance)
 2. **On-Chain checks**:
    - Does sender have `Seizer` role?
    - Is the target `<frozen_account>` actually frozen? (Required)

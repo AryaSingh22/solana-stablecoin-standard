@@ -1,5 +1,5 @@
 # Example Custom Token Configuration
-# Use with: sss-cli init --custom examples/custom-config.toml
+# Use with: sss-token init --custom examples/custom-config.toml
 
 name = "USD Stablecoin"
 symbol = "USDS"
@@ -9,4 +9,4 @@ preset = "sss1"
 
 # Optional SSS-2 fields (uncomment for compliance features):
 # preset = "sss2"
-# hook_program = "Hook111111111111111111111111111111111111111"
+# hook_program = "<HOOK_PROGRAM_ID>"  # default: the hook program ID from `sss-token config set`

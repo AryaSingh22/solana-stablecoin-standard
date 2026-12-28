@@ -2,8 +2,11 @@
 
 ## Installation
 
+The package is not on npm yet. Build it from this repository:
+
 ```bash
-npm install @stbr/sss-token
+yarn install
+yarn workspace @stbr/sss-token build
 ```
 
 ## Quick Start
@@ -24,6 +27,8 @@ const client = await SolanaStablecoin.create(connection, {
 // Alternative: synchronous factory
 const client2 = SolanaStablecoin.fromConfig({
   rpcUrl: "https://api.devnet.solana.com",
+  programId: new PublicKey("HLvhfKVfGfKXVNS9tZ1q7SNS4w9mQmcjre758QFhbZDZ"),
+  hookProgramId: new PublicKey("2wcwbEsw7rZ2t36qaDujHUc9HHrg3f5m4opcSHpixNUv"),
 });
 ```
 
@@ -41,8 +46,8 @@ Creates a new client instance (synchronous alias).
 |-----------|------|-------------|
 | `config.rpcUrl` | `string` | Solana RPC endpoint |
 | `config.commitment` | `string?` | `"processed"`, `"confirmed"`, or `"finalized"` |
-| `config.programId` | `PublicKey?` | SSS-Token program ID |
-| `config.hookProgramId` | `PublicKey?` | Transfer hook program ID |
+| `config.programId` | `PublicKey` | SSS-Token program ID |
+| `config.hookProgramId` | `PublicKey` | Transfer hook program ID |
 | `wallet` | `AnchorProvider["wallet"]?` | Wallet for signing |
 
 ### Token Operations
