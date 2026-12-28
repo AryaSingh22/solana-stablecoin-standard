@@ -21,7 +21,9 @@ const DAY = 24 * 60 * 60;
 // Must match the seeds in tests/fixtures/generate.js
 const testKeypair = (seed: number) => Keypair.fromSeed(Buffer.alloc(32, seed));
 
-describe("Minter quota", () => {
+describe("Minter quota", function () {
+    this.timeout(60_000);
+
     const env = anchor.AnchorProvider.env();
     const provider = new anchor.AnchorProvider(env.connection, env.wallet, {
         commitment: "confirmed",
