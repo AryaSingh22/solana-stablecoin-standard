@@ -39,6 +39,7 @@ mod test_state {
             used: 0,
             period: QuotaPeriod::Daily,
             bump: 0,
+            period_start: 0,
         };
         assert_eq!(quota.used, 0);
     }
@@ -52,6 +53,7 @@ mod test_state {
             used: 0,
             period: QuotaPeriod::Daily,
             bump: 0,
+            period_start: 0,
         };
         quota.used += 100;
         assert_eq!(quota.used, 100);
@@ -67,8 +69,74 @@ mod test_state {
             used: 0,
             period: QuotaPeriod::Daily,
             bump: 0,
+            period_start: 0,
         };
         assert_eq!(quota.used, 0);
+    }
+
+    const DAY: i64 = 24 * 60 * 60;
+
+    fn used_quota(period: QuotaPeriod, period_start: i64) -> MinterQuota {
+        MinterQuota {
+            mint: Pubkey::default(),
+            minter: Pubkey::default(),
+            limit: 1000,
+            used: 900,
+            period,
+            bump: 0,
+            period_start,
+        }
+    }
+
+    #[test]
+    fn minter_quota_resets_exactly_when_the_period_ends() {
+        for (period, length) in [
+            (QuotaPeriod::Daily, DAY),
+            (QuotaPeriod::Weekly, 7 * DAY),
+            (QuotaPeriod::Monthly, 30 * DAY),
+        ] {
+            let mut quota = used_quota(period, 500);
+            quota.roll_period(500 + length - 1);
+            assert_eq!((quota.used, quota.period_start), (900, 500));
+
+            quota.roll_period(500 + length);
+            assert_eq!((quota.used, quota.period_start), (0, 500 + length));
+        }
+    }
+
+    #[test]
+    fn minter_quota_keeps_its_schedule_after_idle_periods() {
+        let mut quota = used_quota(QuotaPeriod::Daily, 500);
+        quota.roll_period(500 + 10 * DAY + 77);
+        assert_eq!((quota.used, quota.period_start), (0, 500 + 10 * DAY));
+
+        // Only one reset, so ten idle days do not add up to ten times the limit
+        quota.used = 1000;
+        quota.roll_period(500 + 10 * DAY + 78);
+        assert_eq!(quota.used, 1000);
+    }
+
+    #[test]
+    fn lifetime_quota_never_resets() {
+        let mut quota = used_quota(QuotaPeriod::Lifetime, 0);
+        quota.roll_period(i64::MAX);
+        assert_eq!((quota.used, quota.period_start), (900, 0));
+    }
+
+    #[test]
+    fn minter_quota_ignores_a_clock_that_runs_backwards() {
+        let mut quota = used_quota(QuotaPeriod::Daily, 500);
+        quota.roll_period(0);
+        quota.roll_period(i64::MIN);
+        assert_eq!((quota.used, quota.period_start), (900, 500));
+    }
+
+    #[test]
+    fn minter_quota_size_matches_its_layout() {
+        use anchor_lang::AnchorSerialize;
+        let data = used_quota(QuotaPeriod::Daily, 500).try_to_vec().unwrap();
+        assert_eq!(8 + data.len(), MINTER_QUOTA_SIZE);
+        assert_eq!(data[MINTER_QUOTA_SIZE_V1 - 8..], 500i64.to_le_bytes());
     }
 
     #[test]

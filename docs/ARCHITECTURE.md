@@ -40,7 +40,7 @@ All Program Derived Addresses (PDAs) are strictly derived from the **mint addres
 | `StablecoinConfig` | `["config", mint]` | 129 | Global configuration (name, symbol, decimals). |
 | `PauseState` | `["pause_state", mint]` | 37 | Global pause flag to halt all transfers. |
 | `RoleRecord` | `["role", mint, holder, role_type]` | 65 | Role assignment (Master, Minter, Burner, etc). |
-| `MinterQuota` | `["minter_quota", mint, minter]` | 53 | Mint rate limiting (daily/weekly/monthly limits). |
+| `MinterQuota` | `["minter_quota", mint, minter]` | 98 | Mint rate limiting (daily/weekly/monthly limits). |
 | `BlacklistEntry` | `["blacklist", mint, wallet_authority]` | 45 | Compliance blacklist (uses wallet owner, not token account). |
 | `AllowlistEntry` | `["allowlist", mint, wallet_authority]` | 29 | Regulatory gating for SSS-3 transfers. |
 | `ExtraAccountMetaList` | `["extra-account-metas", mint]` | Variable | Transfer hook metadata mapping for Token-2022. |

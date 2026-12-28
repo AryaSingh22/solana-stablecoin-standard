@@ -835,6 +835,50 @@
       ]
     },
     {
+      "name": "migrate_minter_quota",
+      "docs": [
+        "Upgrades a minter quota account that was created before quotas had a period start.",
+        "",
+        "Anyone can call. Keeps the limit, used amount and period."
+      ],
+      "discriminator": [
+        117,
+        169,
+        115,
+        194,
+        119,
+        118,
+        125,
+        115
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "docs": [
+            "Pays the additional rent. Can be anyone."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "minter_quota",
+          "docs": [
+            "The quota account in the old layout.",
+            "Together they are enough, since only `update_minter` creates such accounts."
+          ],
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "docs": [
+            "System program for the rent transfer."
+          ],
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
       "name": "mint_tokens",
       "docs": [
         "Mints tokens to a recipient.",
@@ -2944,6 +2988,14 @@
               "PDA bump seed for this account."
             ],
             "type": "u8"
+          },
+          {
+            "name": "period_start",
+            "docs": [
+              "Unix timestamp at which the current period started.",
+              "Must stay the last field, because `migrate_minter_quota` appends it."
+            ],
+            "type": "i64"
           }
         ]
       }

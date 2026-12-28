@@ -75,13 +75,15 @@ sss-token thaw --mint <MINT_ADDRESS> --target <RECIPIENT_TOKEN_ACCOUNT> --keypai
 
 ```bash
 # Give the minter its role and quota (once, as Master Authority)
+# --period: daily, weekly, monthly or lifetime (default)
 sss-token minters add <MINTER_PUBKEY> \
   --mint <MINT_ADDRESS> \
   --limit 5000000 \
+  --period daily \
   --keypair ~/.config/solana/master.json \
   --confirm
 
-# Verify quota
+# Verify quota: limit, used in this period, and when it resets
 sss-token minters list --mint <MINT_ADDRESS>
 
 # Execute mint
@@ -91,6 +93,10 @@ sss-token mint \
   --amount 1000000 \
   --keypair ~/.config/solana/minter.json
 ```
+
+A period starts when the quota is set and lasts 24 hours, 7 days or 30 days. Unused allowance does not carry over. Running `minters add` again sets a new limit and starts a new period.
+
+> **Upgrading a deployment:** quotas created before the program stored a period start cannot mint until they are upgraded. Run `minters add` once for each minter after the redeploy. It upgrades the account as well.
 
 ### Burning Tokens
 *Requires Burner role. Burns tokens from the caller's associated token account.*

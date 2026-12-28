@@ -86,6 +86,9 @@ await client.updateRoles(mint, authority, holder, RoleType.Minter, false);
 // Set minter quota
 await client.updateMinter(mint, authority, minter, new BN(10_000_000), QuotaPeriod.Daily);
 
+// Upgrade a quota from before the program stored a period start (empty if not needed)
+await client.migrateMinterQuota(mint, payer, minter);
+
 // Transfer authority
 await client.transferAuthority(mint, authority, newAuthority);
 ```

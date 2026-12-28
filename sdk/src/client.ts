@@ -346,6 +346,19 @@ export class SolanaStablecoin {
     }
 
     /**
+     * Upgrades a minter's quota account if it was created by an older program version.
+     *
+     * Returns no instructions if there is nothing to upgrade.
+     */
+    async migrateMinterQuota(
+        mint: PublicKey,
+        payer: PublicKey,
+        minter: PublicKey,
+    ): Promise<TransactionInstruction[]> {
+        return roleOps.migrateMinterQuota(this.program, mint, payer, minter);
+    }
+
+    /**
      * Creates or updates a role for a given key.
      */
     async updateRoles(

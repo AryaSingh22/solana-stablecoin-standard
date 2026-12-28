@@ -1,9 +1,10 @@
-//! Role management instructions — update_minter, update_roles, transfer_authority.
+//! Role management instructions — update_minter, migrate_minter_quota, update_roles, transfer_authority.
 //!
 //! Only the MasterAuthority can manage roles.
 //! Role records are never deleted — `active` is set to `false` for audit trail.
 
 use anchor_lang::prelude::*;
+use anchor_lang::Discriminator;
 
 use crate::constants::*;
 use crate::errors::SssError;
@@ -100,7 +101,62 @@ pub fn handler_update_minter(
     // Reset used on quota update
     quota.used = 0;
     quota.period = period;
+    quota.period_start = clock.unix_timestamp;
     quota.bump = ctx.bumps.minter_quota;
+
+    Ok(())
+}
+
+// ============================================================================
+// Migrate Minter Quota — upgrade a quota account created without `period_start`
+// ============================================================================
+
+/// Accounts required for the migrate_minter_quota instruction.
+#[derive(Accounts)]
+pub struct MigrateMinterQuota<'info> {
+    /// Pays the additional rent. Can be anyone.
+    #[account(mut)]
+    pub payer: Signer<'info>,
+
+    /// The quota account in the old layout.
+    /// CHECK: The owner is checked here, the size and discriminator in the handler.
+    /// Together they are enough, since only `update_minter` creates such accounts.
+    #[account(mut, owner = crate::ID)]
+    pub minter_quota: UncheckedAccount<'info>,
+
+    /// System program for the rent transfer.
+    pub system_program: Program<'info, System>,
+}
+
+/// Handler for the migrate_minter_quota instruction.
+///
+/// Appends `period_start` with the current time. Limit, used amount and period stay
+/// as they are, so this never gives a minter more allowance before the next period.
+pub fn handler_migrate_minter_quota(ctx: Context<MigrateMinterQuota>) -> Result<()> {
+    let quota = ctx.accounts.minter_quota.to_account_info();
+    require!(
+        quota.data_len() == MINTER_QUOTA_SIZE_V1
+            && quota.try_borrow_data()?[..8] == MinterQuota::DISCRIMINATOR,
+        SssError::InvalidConfig
+    );
+
+    let missing_rent = Rent::get()?
+        .minimum_balance(MINTER_QUOTA_SIZE)
+        .saturating_sub(quota.lamports());
+    anchor_lang::system_program::transfer(
+        CpiContext::new(
+            ctx.accounts.system_program.to_account_info(),
+            anchor_lang::system_program::Transfer {
+                from: ctx.accounts.payer.to_account_info(),
+                to: quota.clone(),
+            },
+        ),
+        missing_rent,
+    )?;
+
+    quota.realloc(MINTER_QUOTA_SIZE, false)?;
+    let now = Clock::get()?.unix_timestamp;
+    quota.try_borrow_mut_data()?[MINTER_QUOTA_SIZE_V1..].copy_from_slice(&now.to_le_bytes());
 
     Ok(())
 }

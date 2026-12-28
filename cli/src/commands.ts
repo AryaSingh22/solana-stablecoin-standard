@@ -26,6 +26,7 @@ import {
 import { loadConfig, loadKeypair, saveConfig } from "./config";
 import { Logger } from "./logger";
 import { parsePreset, parseQuotaPeriod, parseRoleType } from "./parse";
+import { currentUsage } from "./quota";
 import { simulateTransaction } from "./utils";
 
 /**
@@ -766,7 +767,8 @@ export function registerCommands(program: Command): void {
             const accounts = client.program.account as any;
             const [roles, quotas] = await Promise.all([
                 accounts.roleRecord.all(byMint),
-                accounts.minterQuota.all(byMint),
+                // The size leaves out accounts from older program versions, which cannot be decoded
+                accounts.minterQuota.all([{ dataSize: accounts.minterQuota.size }, ...byMint]),
             ]);
             const quotaOf = new Map<string, any>(
                 quotas.map((q: any) => [q.account.minter.toBase58(), q.account]),
@@ -777,12 +779,11 @@ export function registerCommands(program: Command): void {
                 .map((r: any) => {
                     const holder = r.holder.toBase58();
                     const quota = quotaOf.get(holder);
-                    return {
-                        holder,
-                        limit: quota?.limit.toString() ?? null,
-                        used: quota?.used.toString() ?? null,
-                        period: quota ? Object.keys(quota.period)[0] : null,
-                    };
+                    if (!quota) return { holder, limit: null, used: null, period: null, resetsAt: null };
+
+                    const period = Object.keys(quota.period)[0];
+                    const { used, resetsAt } = currentUsage(quota.used, period, quota.periodStart.toNumber());
+                    return { holder, limit: quota.limit.toString(), used: used.toString(), period, resetsAt };
                 });
 
             if (program.opts().json) {
@@ -792,9 +793,10 @@ export function registerCommands(program: Command): void {
             } else {
                 for (const m of minters) {
                     const quota =
-                        m.limit === null ? "no quota set, cannot mint (run: minters add)"
+                        m.limit === null ? "no usable quota, cannot mint (run: minters add)"
                             : m.limit === "0" ? "unlimited"
-                                : `limit: ${m.limit} ${m.period}, used: ${m.used}`;
+                                : `limit: ${m.limit} ${m.period}, used: ${m.used}`
+                                    + (m.resetsAt ? `, resets: ${m.resetsAt}` : "");
                     console.log(`${m.holder}  ${quota}`);
                 }
             }
@@ -817,13 +819,11 @@ export function registerCommands(program: Command): void {
             const mint = new PublicKey(opts.mint);
             const holder = new PublicKey(address);
 
-            const instructions = await client.updateMinter(
-                mint,
-                keypair.publicKey,
-                holder,
-                new BN(opts.limit),
-                parseQuotaPeriod(opts.period),
-            );
+            const period = parseQuotaPeriod(opts.period);
+            const instructions = [
+                ...(await client.migrateMinterQuota(mint, keypair.publicKey, holder)),
+                ...(await client.updateMinter(mint, keypair.publicKey, holder, new BN(opts.limit), period)),
+            ];
             const tx = new Transaction().add(...instructions);
             const sig = await sendAndConfirmTransaction(connection, tx, [keypair]);
 

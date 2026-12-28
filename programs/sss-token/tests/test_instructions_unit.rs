@@ -71,6 +71,7 @@ mod test_instructions_unit {
             used: 500,
             period: QuotaPeriod::Daily,
             bump: 0,
+            period_start: 0,
         };
         assert!(quota.used + 100 <= quota.limit);
     }
@@ -84,6 +85,7 @@ mod test_instructions_unit {
             used: 1000,
             period: QuotaPeriod::Daily,
             bump: 0,
+            period_start: 0,
         };
         assert!(quota.used <= quota.limit);
     }
@@ -97,6 +99,7 @@ mod test_instructions_unit {
             used: 900,
             period: QuotaPeriod::Daily,
             bump: 0,
+            period_start: 0,
         };
         assert!(quota.used + 200 > quota.limit);
     }

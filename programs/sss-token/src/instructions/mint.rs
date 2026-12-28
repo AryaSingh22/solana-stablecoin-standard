@@ -107,8 +107,11 @@ pub fn mint_handler(ctx: Context<MintTokens>, amount: u64) -> Result<()> {
     // Validate not paused
     require!(!ctx.accounts.pause_state.paused, SssError::TokensPaused);
 
+    let clock = Clock::get()?;
+
     // Validate quota (limit == 0 means unlimited)
-    let quota = &ctx.accounts.minter_quota;
+    let quota = &mut ctx.accounts.minter_quota;
+    quota.roll_period(clock.unix_timestamp);
     if quota.limit > 0 {
         let new_used = quota
             .used
@@ -117,7 +120,6 @@ pub fn mint_handler(ctx: Context<MintTokens>, amount: u64) -> Result<()> {
         require!(new_used <= quota.limit, SssError::MinterQuotaExceeded);
     }
 
-    let clock = Clock::get()?;
     let mint_key = ctx.accounts.config.mint;
     let config_seeds = &[SEED_CONFIG, mint_key.as_ref()];
     let (_, config_bump) = Pubkey::find_program_address(config_seeds, ctx.program_id);
