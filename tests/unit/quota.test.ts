@@ -17,7 +17,10 @@ const HOOK_PROGRAM_ID = new PublicKey("2wcwbEsw7rZ2t36qaDujHUc9HHrg3f5m4opcSHpix
 const DAY = 24 * 60 * 60;
 const START = 1_800_000_000;
 
-describe("Minter quota", () => {
+// LiteSVM's native code leaves the FPU in a state that aborts Node 20 in its garbage collector
+const isSupported = Number(process.versions.node.split(".")[0]) >= 22;
+
+(isSupported ? describe : describe.skip)("Minter quota (needs Node 22 or newer)", () => {
     let svm: LiteSVM;
     let client: SolanaStablecoin;
     let mint: PublicKey;
