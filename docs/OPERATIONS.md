@@ -35,13 +35,20 @@ LOG_LEVEL=info
 ```bash
 # Initialize using the CLI
 sss-token init \
-  --preset sss-2 \
+  --preset sss2 \
+  --hook-program <HOOK_PROGRAM_ID> \
   --name "Regulated USD" \
   --symbol "RUSD" \
   --decimals 6 \
   --keypair ~/.config/solana/master.json
 
 # Take note of the <MINT_ADDRESS> output for subsequent commands
+```
+
+`init` also registers the accounts that the transfer hook needs. If a mint was created without them, its transfers and seizures fail until you run:
+
+```bash
+sss-token register-hook --mint <MINT_ADDRESS> --keypair ~/.config/solana/master.json
 ```
 
 ---

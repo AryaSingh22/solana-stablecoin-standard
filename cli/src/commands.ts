@@ -231,6 +231,27 @@ export function registerCommands(program: Command): void {
         });
 
     // ========================================================================
+    // Register hook — for mints that were created without the hook's accounts
+    // ========================================================================
+    program
+        .command("register-hook")
+        .description("Register the transfer hook accounts for an existing SSS-2 mint (init already does this for new mints)")
+        .requiredOption("--mint <pubkey>", "Mint address")
+        .action(async (opts) => {
+            const { client, keypair, logger, connection } = createClient(program.opts());
+            const mint = new PublicKey(opts.mint);
+
+            logger.info(`Registering transfer hook accounts for ${mint.toBase58()}`);
+
+            const instructions = await client.registerTransferHook(mint, keypair.publicKey);
+            const tx = new Transaction().add(...instructions);
+            const sig = await sendAndConfirmTransaction(connection, tx, [keypair]);
+
+            logger.transaction("register-hook", sig, { mint: mint.toBase58() });
+            auditLog({ command: 'register-hook', mint: mint.toBase58(), result: sig });
+        });
+
+    // ========================================================================
     // Mint (HIGH-004: added --dry-run)
     // ========================================================================
     program

@@ -25,6 +25,7 @@ import {
     findRolePda,
     findQuotaPda,
 } from "../pda";
+import { registerTransferHook } from "./hook";
 import { RoleType } from "../types";
 import type { InitializeArgs, TransactionResult } from "../types";
 import { parseError } from "../errors";
@@ -33,7 +34,9 @@ import { parseError } from "../errors";
  * Initializes a new stablecoin.
  *
  * Creates the Token-2022 mint with configured extensions,
- * plus StablecoinConfig, PauseState, and MasterAuthority PDAs.
+ * plus StablecoinConfig, PauseState, and MasterAuthority PDAs. With a transfer
+ * hook, a second instruction registers the accounts that the hook needs.
+ * Send both in one transaction, so that nobody else can register other accounts first.
  *
  * @param program - The Anchor program instance
  * @param authority - The authority keypair (becomes MasterAuthority)
@@ -71,6 +74,8 @@ export async function initialize(
                 enableTransferHook: args.enableTransferHook,
                 defaultAccountFrozen: args.defaultAccountFrozen,
                 hookProgramId: args.hookProgramId ?? null,
+                enableConfidentialTransfers: args.enableConfidentialTransfers ?? false,
+                enableAllowlist: args.enableAllowlist ?? false,
             })
             .accounts({
                 authority,
@@ -84,7 +89,14 @@ export async function initialize(
             })
             .instruction();
 
-        return { instructions: [ix], mint: mintKey, mintKeypair: mint };
+        const instructions = [ix];
+        if (args.enableTransferHook && args.hookProgramId) {
+            instructions.push(
+                registerTransferHook(authority, mintKey, programId, args.hookProgramId),
+            );
+        }
+
+        return { instructions, mint: mintKey, mintKeypair: mint };
     } catch (error) {
         throw parseError(error);
     }

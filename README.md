@@ -32,7 +32,7 @@ SSS provides tiered stablecoin configurations with built-in compliance, role-bas
 npm install -g @stbr/sss-token-cli
 
 # Initialize an SSS-2 compliant stablecoin
-sss-token init --preset sss-2
+sss-token init --preset sss2
 
 # Mint tokens
 sss-token mint <recipient> <amount>

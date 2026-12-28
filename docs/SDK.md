@@ -104,6 +104,10 @@ const entry = await compliance.getBlacklistEntry(target);
 await compliance.seize(seizer, sourceOwner, sourceTokenAccount, treasuryTokenAccount);
 ```
 
+`client.initialize` returns two instructions for a token with a transfer hook: the second one registers the accounts that the hook needs. Send both in one transaction. For a mint that was created without them, use `client.registerTransferHook(mint, payer)`.
+
+`seize` looks up the transfer hook accounts on chain, so the treasury token account must exist already.
+
 ### Account Fetchers
 
 ```typescript

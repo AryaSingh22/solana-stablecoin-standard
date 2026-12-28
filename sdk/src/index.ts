@@ -121,3 +121,4 @@ export { PrivacyModule } from "./modules/privacy";
 // Base operations (for advanced usage)
 export * as token from "./base/token";
 export * as roles from "./base/roles";
+export * as hook from "./base/hook";

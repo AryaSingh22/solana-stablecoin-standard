@@ -29,6 +29,7 @@ import {
     TransactionInstruction,
 } from "@solana/web3.js";
 import { Program, AnchorProvider, BN } from "@coral-xyz/anchor";
+import { TOKEN_2022_PROGRAM_ID, getMint, getTransferHook } from "@solana/spl-token";
 import {
     findConfigPda,
     findPauseStatePda,
@@ -37,6 +38,7 @@ import {
 } from "./pda";
 import * as tokenOps from "./base/token";
 import * as roleOps from "./base/roles";
+import * as hookOps from "./base/hook";
 import { ComplianceModule } from "./modules/compliance";
 import { PrivacyModule } from "./modules/privacy";
 import IDL from "./idl.json";
@@ -216,6 +218,26 @@ export class SolanaStablecoin {
         mintKeypair: Keypair;
     }> {
         return tokenOps.initialize(this.program, authority, args, mintKeypair);
+    }
+
+    /**
+     * Registers the transfer hook's accounts for a mint that was created without them.
+     *
+     * Not needed after {@link initialize}, which already does this.
+     *
+     * @throws ConfigError if the mint has no transfer hook
+     */
+    async registerTransferHook(
+        mint: PublicKey,
+        payer: PublicKey,
+    ): Promise<TransactionInstruction[]> {
+        const transferHook = getTransferHook(
+            await getMint(this.connection, mint, undefined, TOKEN_2022_PROGRAM_ID),
+        );
+        if (!transferHook) {
+            throw new ConfigError(`Mint ${mint.toBase58()} has no transfer hook`);
+        }
+        return [hookOps.registerTransferHook(payer, mint, this.programId, transferHook.programId)];
     }
 
     /**

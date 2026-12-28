@@ -16,7 +16,10 @@ import {
 import { Program, BN } from "@coral-xyz/anchor";
 import {
     TOKEN_2022_PROGRAM_ID,
+    getAccount,
     getAssociatedTokenAddressSync,
+    getMint,
+    getTransferHook,
     ASSOCIATED_TOKEN_PROGRAM_ID,
 } from "@solana/spl-token";
 import {
@@ -24,6 +27,7 @@ import {
     findRolePda,
     findBlacklistPda,
 } from "../pda";
+import { getTransferHookAccounts } from "../base/hook";
 import { RoleType } from "../types";
 import type { StablecoinConfig, BlacklistEntry } from "../types";
 import { FeatureNotEnabledError, parseError } from "../errors";
@@ -158,6 +162,9 @@ export class ComplianceModule {
      * @param sourceAuthority - The owner of the source token account
      * @param sourceTokenAccount - The frozen token account to seize from
      * @param treasuryTokenAccount - The treasury to receive seized tokens
+     * @param remainingAccounts - Accounts for the transfer hook. Looked up on chain if left
+     *   out, which needs the treasury token account to exist already. To create it in the
+     *   same transaction, pass the result of `hook.getTransferHookAccounts`.
      * @returns Transaction instructions
      */
     async seize(
@@ -181,6 +188,8 @@ export class ComplianceModule {
         );
 
         try {
+            const hookAccounts =
+                remainingAccounts ?? (await this.findSeizeHookAccounts(configPda, treasuryTokenAccount));
             const ix = await this.program.methods
                 .seize()
                 .accounts({
@@ -194,13 +203,38 @@ export class ComplianceModule {
                     treasuryTokenAccount,
                     tokenProgram: TOKEN_2022_PROGRAM_ID,
                 })
-                .remainingAccounts(remainingAccounts || [])
+                .remainingAccounts(hookAccounts)
                 .instruction();
 
             return [ix];
         } catch (error) {
             throw parseError(error);
         }
+    }
+
+    /**
+     * Looks up the transfer hook accounts for a seizure into the given treasury account.
+     */
+    private async findSeizeHookAccounts(
+        configPda: PublicKey,
+        treasuryTokenAccount: PublicKey,
+    ): Promise<AccountMeta[]> {
+        const { connection } = this.program.provider;
+        const [mint, treasury] = await Promise.all([
+            getMint(connection, this.mint, undefined, TOKEN_2022_PROGRAM_ID),
+            getAccount(connection, treasuryTokenAccount, undefined, TOKEN_2022_PROGRAM_ID),
+        ]);
+        const transferHook = getTransferHook(mint);
+        if (!transferHook) return [];
+
+        // The config PDA is the permanent delegate that signs the transfer
+        return getTransferHookAccounts(
+            this.mint,
+            configPda,
+            treasury.owner,
+            this.programId,
+            transferHook.programId,
+        );
     }
 
     /**
