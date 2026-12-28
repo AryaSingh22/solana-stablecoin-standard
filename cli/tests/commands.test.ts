@@ -51,6 +51,13 @@ describe("CLI Config Management", () => {
         expect(config.keypairPath).toContain("id.json");
     });
 
+    it("loadConfig ignores undefined overrides", () => {
+        const config = loadConfig({ rpcUrl: undefined, keypairPath: undefined });
+        expect(config).toEqual(loadConfig({}));
+        expect(config.rpcUrl).toBeDefined();
+        expect(config.keypairPath).toBeDefined();
+    });
+
     it("loadConfig merges overrides over defaults", () => {
         const config = loadConfig({
             rpcUrl: "https://override.rpc.com",
