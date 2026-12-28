@@ -353,6 +353,25 @@ describe("SSS-1 Integration Test — Full Lifecycle", () => {
         console.log("✅ Step 16: Authority returned to original — SSS-1 lifecycle complete ✅");
     });
 
+    it("Rejects transferring authority to the current authority (RoleAlreadyActive)", async () => {
+        const [configPda] = findConfigPda();
+        const [masterPda] = findRolePda(authority.publicKey, ROLE_MASTER);
+
+        let error: any;
+        try {
+            await program.methods
+                .transferAuthority(authority.publicKey)
+                .accounts({ authority: authority.publicKey, config: configPda, oldMasterRole: masterPda, newMasterRole: masterPda, systemProgram: SystemProgram.programId })
+                .rpc();
+        } catch (err) {
+            error = err;
+        }
+        expect(error?.error?.errorCode?.code).to.equal("RoleAlreadyActive");
+
+        const role = await (program.account as any).roleRecord.fetch(masterPda);
+        expect(role.active).to.be.true;
+    });
+
     // --- Step 17: Verify Final State ---
     it("Step 17: Verify final config state", async () => {
         const [configPda] = findConfigPda();

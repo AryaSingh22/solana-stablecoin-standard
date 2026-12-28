@@ -90,6 +90,7 @@ describe("Transfer Hook Execute - Dead Code Utilization Tests", () => {
                     destinationAccount: destinationAccount.publicKey,
                     owner: authority.publicKey,
                     extraAccountMetaList: PublicKey.default, // Dummy
+                    sssTokenProgram: sssProgram.programId,
                     pauseState: fakePausePda,       // Providing the OTHER mint's valid pause state!
                     sourceBlacklist: fakeBlacklistPda,
                     destBlacklist: fakeBlacklistPda,

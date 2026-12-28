@@ -222,9 +222,10 @@ pub struct TransferAuthority<'info> {
     )]
     pub old_master_role: Account<'info, RoleRecord>,
 
-    /// The new authority's MasterAuthority role record — will be created.
+    /// The new authority's MasterAuthority role record — created, or reactivated
+    /// if this key has held the role before (role records are never deleted).
     #[account(
-        init,
+        init_if_needed,
         payer = authority,
         space = ROLE_RECORD_SIZE,
         seeds = [
@@ -257,13 +258,20 @@ pub struct AuthorityTransferred {
 /// Handler for the transfer_authority instruction.
 ///
 /// Transfers MasterAuthority to a new key. The old authority's role record
-/// is deactivated (not deleted) and a new role record is created for the
-/// new authority. Does NOT transfer the on-chain mint authority (that PDA
+/// is deactivated (not deleted) and a role record is created or reactivated for
+/// the new authority. Does NOT transfer the on-chain mint authority (that PDA
 /// remains program-controlled).
 pub fn handler_transfer_authority(
     ctx: Context<TransferAuthority>,
     new_authority: Pubkey,
 ) -> Result<()> {
+    // With the same key, both role accounts would be the same record
+    require_keys_neq!(
+        new_authority,
+        ctx.accounts.authority.key(),
+        SssError::RoleAlreadyActive
+    );
+
     let clock = Clock::get()?;
     let mint_key = ctx.accounts.config.mint;
 
@@ -271,7 +279,7 @@ pub fn handler_transfer_authority(
     let old_role = &mut ctx.accounts.old_master_role;
     old_role.active = false;
 
-    // Initialize new master role
+    // Initialize or reactivate the new master role
     let new_role = &mut ctx.accounts.new_master_role;
     new_role.mint = mint_key;
     new_role.holder = new_authority;

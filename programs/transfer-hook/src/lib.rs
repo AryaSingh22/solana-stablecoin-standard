@@ -172,6 +172,10 @@ pub mod transfer_hook {
     /// Transfer hook execute handler — called by Token-2022 on every transfer.
     ///
     /// Validates pause state and blacklist compliance.
+    ///
+    /// Token-2022 calls hooks with the discriminator of the transfer hook interface,
+    /// not with the one Anchor derives from the function name.
+    #[interface(spl_transfer_hook_interface::execute)]
     pub fn execute(ctx: Context<Execute>, amount: u64) -> Result<()> {
         execute::handler(ctx, amount)
     }
