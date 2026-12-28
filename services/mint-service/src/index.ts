@@ -7,6 +7,7 @@
  *   POST /mint         — Submit a mint transaction
  *   POST /burn         — Submit a burn transaction
  *   GET  /supply/:mint — Read on-chain supply data
+ *   GET  /quota/:minter — Read a minter's on-chain quota
  *   GET  /health       — Health check
  */
 
@@ -16,6 +17,7 @@ import { Connection, PublicKey, Keypair, Transaction } from "@solana/web3.js";
 import { db } from "@stbr/shared";
 import { loadServiceConfig } from "@stbr/shared";
 import { sendWithRetry } from "@stbr/shared";
+import { burnInstruction, decodeQuota, mintInstruction, quotaAddress } from "./program";
 
 const pkg = { version: "0.1.0" };
 
@@ -134,72 +136,14 @@ app.post<{
             });
         }
 
-        // 3. Build the mint instruction using the SSS program
-        //    Uses the program IDL to construct the instruction
-        const { Program, AnchorProvider, Wallet, BN } = await import("@coral-xyz/anchor");
-        const provider = new AnchorProvider(
-            connection,
-            new Wallet(minterKeypair),
-            { commitment: "confirmed" },
-        );
-
-        const programId = new PublicKey(config.programId);
-
-        // Derive PDAs
-        const [configPda] = PublicKey.findProgramAddressSync(
-            [Buffer.from("stablecoin_config"), mintPubkey.toBuffer()],
-            programId,
-        );
-        const [rolePda] = PublicKey.findProgramAddressSync(
-            [Buffer.from("role"), mintPubkey.toBuffer(), minterKeypair.publicKey.toBuffer(), Buffer.from([2])], // 2 = Minter
-            programId,
-        );
-        const [quotaPda] = PublicKey.findProgramAddressSync(
-            [Buffer.from("minter_quota"), mintPubkey.toBuffer(), minterKeypair.publicKey.toBuffer()],
-            programId,
-        );
-
-        // Build mint_tokens instruction via Anchor IDL
-        const idl = {
-            version: "0.1.0",
-            name: "sss_token",
-            instructions: [{
-                name: "mintTokens",
-                accounts: [
-                    { name: "config", isMut: true, isSigner: false },
-                    { name: "mint", isMut: true, isSigner: false },
-                    { name: "minterRole", isMut: false, isSigner: false },
-                    { name: "minterQuota", isMut: true, isSigner: false },
-                    { name: "recipientToken", isMut: true, isSigner: false },
-                    { name: "minter", isMut: true, isSigner: true },
-                    { name: "tokenProgram", isMut: false, isSigner: false },
-                ],
-                args: [{ name: "amount", type: "u64" }],
-            }],
-        };
-
-        const program = new (Program as any)(idl, programId, provider);
-
-        const { TOKEN_2022_PROGRAM_ID, getAssociatedTokenAddressSync } = await import("@solana/spl-token");
-        const recipientAta = getAssociatedTokenAddressSync(
+        // 3. Build the mint instruction
+        const ix = mintInstruction(
+            new PublicKey(config.programId),
             mintPubkey,
+            minterKeypair.publicKey,
             recipientPubkey,
-            false,
-            TOKEN_2022_PROGRAM_ID,
+            mintAmount,
         );
-
-        const ix = await program.methods
-            .mintTokens(new BN(amount))
-            .accounts({
-                config: configPda,
-                mint: mintPubkey,
-                minterRole: rolePda,
-                minterQuota: quotaPda,
-                recipientToken: recipientAta,
-                minter: minterKeypair.publicKey,
-                tokenProgram: TOKEN_2022_PROGRAM_ID,
-            })
-            .instruction();
 
         // 4. Submit with retry: up to 3 attempts, exponential backoff
         const tx = new Transaction().add(ix);
@@ -296,62 +240,12 @@ app.post<{
             });
         }
 
-        const { Program, AnchorProvider, Wallet, BN } = await import("@coral-xyz/anchor");
-        const provider = new AnchorProvider(
-            connection,
-            new Wallet(burnerKeypair),
-            { commitment: "confirmed" },
-        );
-
-        const programId = new PublicKey(config.programId);
-
-        const [configPda] = PublicKey.findProgramAddressSync(
-            [Buffer.from("stablecoin_config"), mintPubkey.toBuffer()],
-            programId,
-        );
-        const [rolePda] = PublicKey.findProgramAddressSync(
-            [Buffer.from("role"), mintPubkey.toBuffer(), burnerKeypair.publicKey.toBuffer(), Buffer.from([3])], // 3 = Burner
-            programId,
-        );
-
-        const idl = {
-            version: "0.1.0",
-            name: "sss_token",
-            instructions: [{
-                name: "burnTokens",
-                accounts: [
-                    { name: "config", isMut: true, isSigner: false },
-                    { name: "mint", isMut: true, isSigner: false },
-                    { name: "burnerRole", isMut: false, isSigner: false },
-                    { name: "sourceToken", isMut: true, isSigner: false },
-                    { name: "burner", isMut: true, isSigner: true },
-                    { name: "tokenProgram", isMut: false, isSigner: false },
-                ],
-                args: [{ name: "amount", type: "u64" }],
-            }],
-        };
-
-        const program = new (Program as any)(idl, programId, provider);
-
-        const { TOKEN_2022_PROGRAM_ID, getAssociatedTokenAddressSync } = await import("@solana/spl-token");
-        const burnerAta = getAssociatedTokenAddressSync(
+        const ix = burnInstruction(
+            new PublicKey(config.programId),
             mintPubkey,
             burnerKeypair.publicKey,
-            false,
-            TOKEN_2022_PROGRAM_ID,
+            burnAmount,
         );
-
-        const ix = await program.methods
-            .burnTokens(new BN(amount))
-            .accounts({
-                config: configPda,
-                mint: mintPubkey,
-                burnerRole: rolePda,
-                sourceToken: burnerAta,
-                burner: burnerKeypair.publicKey,
-                tokenProgram: TOKEN_2022_PROGRAM_ID,
-            })
-            .instruction();
 
         const tx = new Transaction().add(ix);
         const signature = await sendWithRetry(connection, tx, [burnerKeypair], 3);
@@ -464,30 +358,28 @@ app.get<{
 app.get<{
     Params: { minter: string };
     Querystring: { mint: string };
-}>("/quota/:minter", async (request) => {
+}>("/quota/:minter", async (request, reply) => {
     const { minter } = request.params;
     const { mint } = request.query;
 
+    let address: PublicKey;
     try {
-        // Query DB for minter's operations in current period
-        const totalMinted = await db.mintOperation.aggregate({
-            where: { minter, mint },
-            _sum: { amount: true },
-        });
-
-        return {
-            minter,
-            mint,
-            used: (totalMinted._sum.amount ?? 0n).toString(),
-            period: "lifetime",
-        };
+        address = quotaAddress(new PublicKey(config.programId), new PublicKey(mint), new PublicKey(minter));
     } catch {
-        return {
-            minter,
-            mint,
-            used: "0",
-            period: "lifetime",
-        };
+        return reply.code(400).send({ error: "Invalid public key format for minter or mint" });
+    }
+
+    try {
+        const account = await connection.getAccountInfo(address);
+        if (!account) {
+            return reply.code(404).send({ error: "This wallet has no quota for this mint" });
+        }
+
+        const { limit, used, period } = decodeQuota(account.data);
+        return { minter, mint, limit: limit.toString(), used: used.toString(), period };
+    } catch (err: any) {
+        app.log.error(err, "Quota lookup failed");
+        return reply.code(500).send({ error: err.message ?? "Failed to fetch quota" });
     }
 });
 
