@@ -19,6 +19,9 @@ import {
 import { expect } from "chai";
 import { QuotaPeriod, RoleType, SolanaStablecoin, sss2Preset } from "../../sdk/src";
 
+// Not read from anchor.workspace: it caches the program with the provider set at that
+// moment, which would change the commitment that the other test files run with
+const PROGRAM_ID = new PublicKey("HLvhfKVfGfKXVNS9tZ1q7SNS4w9mQmcjre758QFhbZDZ");
 const HOOK_PROGRAM_ID = new PublicKey("2wcwbEsw7rZ2t36qaDujHUc9HHrg3f5m4opcSHpixNUv");
 
 describe("SDK — SSS-2 transfer hook", () => {
@@ -33,7 +36,7 @@ describe("SDK — SSS-2 transfer hook", () => {
     const client = SolanaStablecoin.fromConfig(
         {
             rpcUrl: connection.rpcEndpoint,
-            programId: anchor.workspace.SssToken.programId,
+            programId: PROGRAM_ID,
             hookProgramId: HOOK_PROGRAM_ID,
         },
         provider.wallet as any,
