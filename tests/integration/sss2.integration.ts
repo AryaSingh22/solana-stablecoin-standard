@@ -17,11 +17,13 @@ import {
     Keypair,
     SystemProgram,
     SYSVAR_RENT_PUBKEY,
+    Transaction,
 } from "@solana/web3.js";
 import {
     TOKEN_2022_PROGRAM_ID,
     getAssociatedTokenAddressSync,
     ASSOCIATED_TOKEN_PROGRAM_ID,
+    createAssociatedTokenAccountInstruction,
     getAccount,
     getMint,
 } from "@solana/spl-token";
@@ -44,15 +46,22 @@ const ROLE_SEIZER = 5;
 const HOOK_PROGRAM_ID = new PublicKey("2wcwbEsw7rZ2t36qaDujHUc9HHrg3f5m4opcSHpixNUv");
 
 describe("SSS-2 Integration Test — Full Compliance Lifecycle", () => {
-    const provider = anchor.AnchorProvider.env();
+    // Wait for "confirmed", because the token account checks below read at that commitment
+    const env = anchor.AnchorProvider.env();
+    const provider = new anchor.AnchorProvider(env.connection, env.wallet, {
+        commitment: "confirmed",
+        preflightCommitment: "confirmed",
+    });
     anchor.setProvider(provider);
 
     const program = anchor.workspace.SssToken as Program;
+    const hookProgram = anchor.workspace.TransferHook as Program;
     const authority = provider.wallet;
     const mint = Keypair.generate();
     const minter = Keypair.generate();
     const blacklister = Keypair.generate();
     const pauser = Keypair.generate();
+    const seizer = Keypair.generate();
     const badActor = Keypair.generate();
     const recipient = Keypair.generate();
     const treasury = Keypair.generate();
@@ -73,9 +82,23 @@ describe("SSS-2 Integration Test — Full Compliance Lifecycle", () => {
     function findBlacklistPda(targetKey: PublicKey) {
         return PublicKey.findProgramAddressSync([SEED_BLACKLIST, mint.publicKey.toBuffer(), targetKey.toBuffer()], program.programId);
     }
+    function findExtraMetasPda() {
+        return PublicKey.findProgramAddressSync([Buffer.from("extra-account-metas"), mint.publicKey.toBuffer()], HOOK_PROGRAM_ID);
+    }
+    // Accounts Token-2022 needs to call the transfer hook, in the order that the hook registers them
+    function findHookAccounts(transferAuthority: PublicKey, destinationOwner: PublicKey) {
+        return [
+            program.programId,
+            findPausePda()[0],
+            findBlacklistPda(transferAuthority)[0],
+            findBlacklistPda(destinationOwner)[0],
+            HOOK_PROGRAM_ID,
+            findExtraMetasPda()[0],
+        ].map((pubkey) => ({ pubkey, isSigner: false, isWritable: false }));
+    }
 
     before(async () => {
-        for (const kp of [minter, blacklister, pauser, badActor, recipient, treasury, newAuthority]) {
+        for (const kp of [minter, blacklister, pauser, seizer, badActor, recipient, treasury, newAuthority]) {
             const sig = await provider.connection.requestAirdrop(kp.publicKey, 2 * anchor.web3.LAMPORTS_PER_SOL);
             await provider.connection.confirmTransaction(sig);
         }
@@ -105,6 +128,12 @@ describe("SSS-2 Integration Test — Full Compliance Lifecycle", () => {
         const config = await (program.account as any).stablecoinConfig.fetch(configPda);
         expect(config.enablePermanentDelegate).to.be.true;
         expect(config.enableTransferHook).to.be.true;
+
+        // Register the accounts that Token-2022 passes to the hook on every transfer
+        await hookProgram.methods
+            .initializeExtraAccountMetaList()
+            .accounts({ payer: authority.publicKey, extraAccountMetaList: findExtraMetasPda()[0], mint: mint.publicKey, sssTokenProgram: program.programId, systemProgram: SystemProgram.programId })
+            .rpc();
         console.log(`✅ Step 01: SSS-2 initialized — Mint: ${mint.publicKey.toBase58()}`);
     });
 
@@ -191,17 +220,32 @@ describe("SSS-2 Integration Test — Full Compliance Lifecycle", () => {
     it("Step 08: Seize tokens from bad actor to treasury (SSS-2 permanent delegate)", async () => {
         const [configPda] = findConfigPda();
         const [masterRolePda] = findRolePda(authority.publicKey, ROLE_MASTER);
+        const [seizerRolePda] = findRolePda(seizer.publicKey, ROLE_SEIZER);
         const [blacklistPda] = findBlacklistPda(badActor.publicKey);
         const badActorAta = getAssociatedTokenAddressSync(mint.publicKey, badActor.publicKey, false, TOKEN_2022_PROGRAM_ID);
         const treasuryAta = getAssociatedTokenAddressSync(mint.publicKey, treasury.publicKey, false, TOKEN_2022_PROGRAM_ID);
 
         await program.methods
+            .updateRoles(seizer.publicKey, { seizer: {} }, true)
+            .accounts({ authority: authority.publicKey, config: configPda, authorityRole: masterRolePda, targetRole: seizerRolePda, systemProgram: SystemProgram.programId })
+            .rpc();
+
+        await provider.sendAndConfirm(new Transaction().add(
+            createAssociatedTokenAccountInstruction(authority.publicKey, treasuryAta, treasury.publicKey, mint.publicKey, TOKEN_2022_PROGRAM_ID)
+        ));
+
+        await program.methods
             .seize()
-            .accounts({ operator: authority.publicKey, config: configPda, operatorRole: masterRolePda, blacklistEntry: blacklistPda, mint: mint.publicKey, sourceTokenAccount: badActorAta, treasuryTokenAccount: treasuryAta, treasury: treasury.publicKey, tokenProgram: TOKEN_2022_PROGRAM_ID, associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId })
+            .accounts({ seizer: seizer.publicKey, config: configPda, seizerRole: seizerRolePda, blacklistEntry: blacklistPda, mint: mint.publicKey, sourceTokenAccount: badActorAta, sourceAuthority: badActor.publicKey, treasuryTokenAccount: treasuryAta, tokenProgram: TOKEN_2022_PROGRAM_ID })
+            .remainingAccounts(findHookAccounts(configPda, treasury.publicKey))
+            .signers([seizer])
             .rpc();
 
         const badActorAccount = await getAccount(provider.connection, badActorAta, "confirmed", TOKEN_2022_PROGRAM_ID);
         expect(Number(badActorAccount.amount)).to.equal(0);
+        expect(badActorAccount.isFrozen).to.be.true;
+        const treasuryAccount = await getAccount(provider.connection, treasuryAta, "confirmed", TOKEN_2022_PROGRAM_ID);
+        expect(Number(treasuryAccount.amount)).to.equal(500_000);
         console.log("✅ Step 08: Tokens seized from bad actor");
     });
 

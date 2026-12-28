@@ -1,7 +1,7 @@
 import * as anchor from "@coral-xyz/anchor";
 import { Connection, Keypair, PublicKey, Transaction } from "@solana/web3.js";
-import { SolanaStablecoin, Presets, QuotaPeriod, RoleType } from "@stbr/sss-token";
-import { getAssociatedTokenAddressSync, createAssociatedTokenAccountIdempotentInstruction, TOKEN_2022_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID, getExtraAccountMetaAddress } from "@solana/spl-token";
+import { SolanaStablecoin, QuotaPeriod, RoleType, findConfigPda, hook } from "@stbr/sss-token";
+import { getAssociatedTokenAddressSync, createAssociatedTokenAccountIdempotentInstruction, TOKEN_2022_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import fs from "fs";
 
 // Load deployer keypair
@@ -15,6 +15,7 @@ anchor.setProvider(provider);
 
 // Target program IDs on devnet
 const SSS_PROGRAM_ID = new PublicKey(process.env.SSS_PROGRAM_ID || "HLvhfKVfGfKXVNS9tZ1q7SNS4w9mQmcjre758QFhbZDZ");
+const HOOK_PROGRAM_ID = new PublicKey(process.env.HOOK_PROGRAM_ID || "2wcwbEsw7rZ2t36qaDujHUc9HHrg3f5m4opcSHpixNUv");
 
 async function sendTx(ixs: anchor.web3.TransactionInstruction[], signers: Keypair[]) {
     const tx = new Transaction().add(...ixs);
@@ -34,7 +35,7 @@ async function main() {
     console.log(`=== SSS ${process.env.USE_LOCALNET ? 'Localnet' : 'Devnet'} Verification ===`);
     console.log("Deployer:", deployer.publicKey.toBase58());
 
-    const sdk = SolanaStablecoin.create({ rpcUrl, programId: SSS_PROGRAM_ID }, provider.wallet);
+    const sdk = await SolanaStablecoin.create({ rpcUrl, programId: SSS_PROGRAM_ID, hookProgramId: HOOK_PROGRAM_ID }, provider.wallet);
 
     // 1. Init SSS-1
     console.log("\n1. Initializing SSS-1 Token...");
@@ -65,7 +66,7 @@ async function main() {
         enablePermanentDelegate: true,
         enableTransferHook: true,
         defaultAccountFrozen: true,
-        hookProgramId: new PublicKey(process.env.HOOK_PROGRAM_ID || "2wcwbEsw7rZ2t36qaDujHUc9HHrg3f5m4opcSHpixNUv")
+        hookProgramId: HOOK_PROGRAM_ID
     };
     const init2 = await sdk.initialize(deployer.publicKey, config2, sss2Keypair);
     const sig2 = await sendTx(init2.instructions, [sss2Keypair]);
@@ -165,23 +166,14 @@ async function main() {
     const treasuryAta = getAssociatedTokenAddressSync(sss2Keypair.publicKey, treasury, false, TOKEN_2022_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
     const createTreasuryAtaIx = createAssociatedTokenAccountIdempotentInstruction(deployer.publicKey, treasuryAta, treasury, sss2Keypair.publicKey, TOKEN_2022_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
 
-    // We know SSS-2 has the transfer hook configured
-    const transferHookProgramId = new PublicKey(process.env.HOOK_PROGRAM_ID!);
-    const extraAccountMetaList = getExtraAccountMetaAddress(sss2Keypair.publicKey, transferHookProgramId);
-
-    const sssProgramId = new PublicKey(process.env.SSS_PROGRAM_ID!);
-    const pauseStatePda = PublicKey.findProgramAddressSync([Buffer.from("pause_state"), sss2Keypair.publicKey.toBuffer()], sssProgramId)[0];
-    const sourceBlacklistPda = PublicKey.findProgramAddressSync([Buffer.from("blacklist"), sss2Keypair.publicKey.toBuffer(), target.toBuffer()], sssProgramId)[0];
-    const destinationBlacklistPda = PublicKey.findProgramAddressSync([Buffer.from("blacklist"), sss2Keypair.publicKey.toBuffer(), treasuryAta.toBuffer()], sssProgramId)[0];
-
-    const seizeRemainingAccounts = [
-        { pubkey: transferHookProgramId, isSigner: false, isWritable: false },
-        { pubkey: extraAccountMetaList, isSigner: false, isWritable: false },
-        { pubkey: sssProgramId, isSigner: false, isWritable: false },
-        { pubkey: pauseStatePda, isSigner: false, isWritable: false },
-        { pubkey: sourceBlacklistPda, isSigner: false, isWritable: false },
-        { pubkey: destinationBlacklistPda, isSigner: false, isWritable: false }
-    ];
+    // The treasury account is created in the same transaction, so the SDK cannot look these up on chain
+    const seizeRemainingAccounts = hook.getTransferHookAccounts(
+        sss2Keypair.publicKey,
+        findConfigPda(sss2Keypair.publicKey, SSS_PROGRAM_ID)[0], // the permanent delegate signs the transfer
+        treasury,
+        SSS_PROGRAM_ID,
+        HOOK_PROGRAM_ID,
+    );
 
     const seizeIxs = await sdk.compliance(sss2Keypair.publicKey).seize(
         deployer.publicKey,
@@ -214,4 +206,7 @@ async function main() {
     console.log("\n=== Done! Copy these signatures to DEPLOYMENT.md ===");
 }
 
-main().catch(console.error);
+main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+});

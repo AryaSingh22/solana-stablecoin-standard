@@ -71,7 +71,8 @@ All PDAs **MUST** be derived from the Mint address to ensure deterministic disco
 - **MUST** verify the signer holds an active `Minter` role.
 - **MUST** verify `PauseState.is_paused == false`.
 - **MUST** fetch the `MinterQuota` PDA for the signer.
-- **MUST** enforce the quota limit (`current_minted + amount <= limit`).
+- **MUST** start a new quota period with nothing used once the current one is over (24 hours, 7 days or 30 days; lifetime quotas never reset). Unused allowance **MUST NOT** carry over.
+- **MUST** enforce the quota limit (`used + amount <= limit`, a limit of 0 is unlimited).
 - **MUST** emit a `MintEvent`.
 
 ### 5.3 `burn_tokens`

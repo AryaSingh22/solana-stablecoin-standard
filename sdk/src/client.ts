@@ -29,6 +29,7 @@ import {
     TransactionInstruction,
 } from "@solana/web3.js";
 import { Program, AnchorProvider, BN } from "@coral-xyz/anchor";
+import { TOKEN_2022_PROGRAM_ID, getMint, getTransferHook } from "@solana/spl-token";
 import {
     findConfigPda,
     findPauseStatePda,
@@ -37,6 +38,7 @@ import {
 } from "./pda";
 import * as tokenOps from "./base/token";
 import * as roleOps from "./base/roles";
+import * as hookOps from "./base/hook";
 import { ComplianceModule } from "./modules/compliance";
 import { PrivacyModule } from "./modules/privacy";
 import IDL from "./idl.json";
@@ -219,6 +221,26 @@ export class SolanaStablecoin {
     }
 
     /**
+     * Registers the transfer hook's accounts for a mint that was created without them.
+     *
+     * Not needed after {@link initialize}, which already does this.
+     *
+     * @throws ConfigError if the mint has no transfer hook
+     */
+    async registerTransferHook(
+        mint: PublicKey,
+        payer: PublicKey,
+    ): Promise<TransactionInstruction[]> {
+        const transferHook = getTransferHook(
+            await getMint(this.connection, mint, undefined, TOKEN_2022_PROGRAM_ID),
+        );
+        if (!transferHook) {
+            throw new ConfigError(`Mint ${mint.toBase58()} has no transfer hook`);
+        }
+        return [hookOps.registerTransferHook(payer, mint, this.programId, transferHook.programId)];
+    }
+
+    /**
      * Mints tokens to a recipient.
      */
     async mintTokens(
@@ -321,6 +343,19 @@ export class SolanaStablecoin {
             limit,
             period,
         );
+    }
+
+    /**
+     * Upgrades a minter's quota account if it was created by an older program version.
+     *
+     * Returns no instructions if there is nothing to upgrade.
+     */
+    async migrateMinterQuota(
+        mint: PublicKey,
+        payer: PublicKey,
+        minter: PublicKey,
+    ): Promise<TransactionInstruction[]> {
+        return roleOps.migrateMinterQuota(this.program, mint, payer, minter);
     }
 
     /**

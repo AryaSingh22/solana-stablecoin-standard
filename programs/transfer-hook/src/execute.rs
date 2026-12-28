@@ -50,7 +50,8 @@ struct BlacklistEntryMirror {
 /// Accounts for the execute transfer hook instruction.
 ///
 /// The transfer hook receives standard accounts from the Token-2022 program
-/// plus any extra accounts registered via the ExtraAccountMetaList.
+/// plus any extra accounts registered via the ExtraAccountMetaList. The extra
+/// accounts must stay in the order `initialize_extra_account_meta_list` registers them.
 #[derive(Accounts)]
 pub struct Execute<'info> {
     /// The source token account.
@@ -72,6 +73,10 @@ pub struct Execute<'info> {
     /// The extra account meta list PDA.
     /// CHECK: Validated by the transfer hook interface.
     pub extra_account_meta_list: UncheckedAccount<'info>,
+
+    /// The SSS-Token program, from which the PDAs below are derived.
+    /// CHECK: Resolved by Token-2022 from the extra account meta list.
+    pub sss_token_program: UncheckedAccount<'info>,
 
     /// The pause state PDA (derived from the sss-token program).
     /// Contains serialized PauseState data if it exists.

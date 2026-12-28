@@ -1,6 +1,6 @@
 # Solana Stablecoin Standard (SSS)
 
-[![Tests passing](https://img.shields.io/badge/Tests-Passing-brightgreen.svg)](#)
+[![CI](https://github.com/AryaSingh22/solana-stablecoin-standard/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/AryaSingh22/solana-stablecoin-standard/actions/workflows/ci.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue.svg)](#)
 [![Fuzzed](https://img.shields.io/badge/Fuzz_Tested-Trident-orange.svg)](#)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
@@ -29,29 +29,48 @@ SSS provides tiered stablecoin configurations with built-in compliance, role-bas
 
 ### 1. CLI Usage
 ```bash
-npm install -g @stbr/sss-token-cli
+# Build from source (the packages are not on npm yet)
+yarn install
+yarn workspace @stbr/sss-token build && yarn workspace @stbr/sss-cli build
+alias sss-token="node $PWD/cli/dist/index.js"
 
-# Initialize an SSS-2 compliant stablecoin
-sss-token init --preset sss-2
+# Save your program IDs once (these are the addresses from Anchor.toml)
+sss-token config set \
+  --program-id HLvhfKVfGfKXVNS9tZ1q7SNS4w9mQmcjre758QFhbZDZ \
+  --hook-program-id 2wcwbEsw7rZ2t36qaDujHUc9HHrg3f5m4opcSHpixNUv
 
-# Mint tokens
-sss-token mint <recipient> <amount>
+# Initialize an SSS-1 stablecoin, or use --preset sss2 for the compliance features
+sss-token init --preset sss1 --name "My Stablecoin" --symbol MYUSD --uri https://example.com/meta.json
+
+# Allow a wallet to mint, then mint with it
+sss-token minters add <MINTER_WALLET> --mint <MINT_ADDRESS> --limit 1000000000 --confirm
+sss-token mint --mint <MINT_ADDRESS> --recipient <WALLET> --amount 1000000
 
 # Check status
-sss-token status <mint-address>
+sss-token status --mint <MINT_ADDRESS>
 ```
 
 ### 2. SDK Usage
 ```typescript
-import { SolanaStablecoin, Presets } from "@stbr/sss-token";
+import { PublicKey, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
+import { SolanaStablecoin, sss2Preset } from "@stbr/sss-token";
 
-const stable = await SolanaStablecoin.create(connection, {
-  preset: Presets.SSS_2,
-  name: "My Stablecoin",
-  symbol: "MYUSD",
-  decimals: 6,
-  authority: adminKeypair,
+const hookProgramId = new PublicKey("2wcwbEsw7rZ2t36qaDujHUc9HHrg3f5m4opcSHpixNUv");
+const client = await SolanaStablecoin.create({
+  rpcUrl: "https://api.devnet.solana.com",
+  programId: new PublicKey("HLvhfKVfGfKXVNS9tZ1q7SNS4w9mQmcjre758QFhbZDZ"),
+  hookProgramId,
 });
+
+const { instructions, mint, mintKeypair } = await client.initialize(
+  adminKeypair.publicKey,
+  sss2Preset("My Stablecoin", "MYUSD", "https://example.com/meta.json", hookProgramId),
+);
+await sendAndConfirmTransaction(
+  client.connection,
+  new Transaction().add(...instructions),
+  [adminKeypair, mintKeypair],
+);
 ```
 
 ### 3. Docker (Backend Services)

@@ -13,25 +13,26 @@
 import * as fs from "fs";
 import * as os from "os";
 import * as readline from "readline";
-import { Command } from "commander";
+import { Command, OptionValues } from "commander";
 import { PublicKey, Keypair, Connection, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
-import { TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
+import { AccountType, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import { BN, AnchorProvider, Wallet } from "@coral-xyz/anchor";
 import {
     SolanaStablecoin,
     sss1Preset,
     sss2Preset,
     RoleType,
-    QuotaPeriod,
 } from "@stbr/sss-token";
 import { loadConfig, loadKeypair, saveConfig } from "./config";
 import { Logger } from "./logger";
+import { parsePreset, parseQuotaPeriod, parseRoleType } from "./parse";
+import { currentUsage } from "./quota";
 import { simulateTransaction } from "./utils";
 
 /**
  * Creates a configured SDK client from CLI options.
  */
-function createClient(opts: Record<string, string>): {
+function createClient(opts: OptionValues): {
     client: SolanaStablecoin;
     keypair: Keypair;
     logger: Logger;
@@ -43,9 +44,15 @@ function createClient(opts: Record<string, string>): {
         keypairPath: opts.keypair,
     });
 
-    const logger = new Logger(opts.verbose === "true", opts.json === "true");
+    const logger = new Logger(opts.verbose, opts.json);
     const keypairBytes = loadKeypair(config.keypairPath);
     const keypair = Keypair.fromSecretKey(keypairBytes);
+
+    if (!config.programId || !config.hookProgramId) {
+        throw new Error(
+            "Program IDs are not configured. Run: sss-token config set --program-id <id> --hook-program-id <id>",
+        );
+    }
 
     const connection = new Connection(config.rpcUrl, config.commitment);
     const wallet = new Wallet(keypair);
@@ -116,7 +123,7 @@ export function registerCommands(program: Command): void {
         .option("--decimals <n>", "Decimal places", "6")
         .option("--preset <preset>", "Preset: sss1 or sss2", "sss1")
         .option("--custom <path>", "Path to custom config file (.toml or .json)")
-        .option("--hook-program <pubkey>", "Transfer hook program ID (SSS-2)")
+        .option("--hook-program <pubkey>", "Transfer hook program ID (SSS-2, default: the configured one)")
         .option("--confirm", "Skip confirmation prompt")
         .action(async (opts) => {
             // FIX-P4-01: --custom config support
@@ -130,6 +137,7 @@ export function registerCommands(program: Command): void {
             let uri = opts.uri;
             let decimals = parseInt(opts.decimals, 10);
             let preset = opts.preset;
+            let hookProgram = opts.hookProgram;
 
             if (opts.custom) {
                 // Load config from file
@@ -182,7 +190,9 @@ export function registerCommands(program: Command): void {
                 uri = customConfig.uri || opts.uri || "";
                 decimals = customConfig.decimals ?? decimals;
                 if (customConfig.preset) preset = customConfig.preset;
+                hookProgram = hookProgram ?? customConfig.hook_program;
             }
+            preset = parsePreset(preset);
 
             if (!name || !symbol) {
                 console.error("❌ --name and --symbol are required (or provide --custom <path>)");
@@ -206,7 +216,7 @@ export function registerCommands(program: Command): void {
                         name,
                         symbol,
                         uri || "",
-                        new PublicKey(opts.hookProgram),
+                        hookProgram ? new PublicKey(hookProgram) : client.hookProgramId,
                         decimals,
                     )
                     : sss1Preset(name, symbol, uri || "", decimals);
@@ -228,6 +238,27 @@ export function registerCommands(program: Command): void {
             });
             logger.output({ mint: mint.toBase58(), signature: sig });
             auditLog({ command: 'init', mint: mint.toBase58(), preset, custom: opts.custom, result: sig });
+        });
+
+    // ========================================================================
+    // Register hook — for mints that were created without the hook's accounts
+    // ========================================================================
+    program
+        .command("register-hook")
+        .description("Register the transfer hook accounts for an existing SSS-2 mint (init already does this for new mints)")
+        .requiredOption("--mint <pubkey>", "Mint address")
+        .action(async (opts) => {
+            const { client, keypair, logger, connection } = createClient(program.opts());
+            const mint = new PublicKey(opts.mint);
+
+            logger.info(`Registering transfer hook accounts for ${mint.toBase58()}`);
+
+            const instructions = await client.registerTransferHook(mint, keypair.publicKey);
+            const tx = new Transaction().add(...instructions);
+            const sig = await sendAndConfirmTransaction(connection, tx, [keypair]);
+
+            logger.transaction("register-hook", sig, { mint: mint.toBase58() });
+            auditLog({ command: 'register-hook', mint: mint.toBase58(), result: sig });
         });
 
     // ========================================================================
@@ -517,7 +548,6 @@ export function registerCommands(program: Command): void {
         .command("list")
         .description("List all active role assignments")
         .requiredOption("--mint <pubkey>", "Mint address")
-        .option("--json", "Output as JSON")
         .action(async (opts) => {
             const { client } = createClient(program.opts());
             const mint = new PublicKey(opts.mint);
@@ -530,7 +560,7 @@ export function registerCommands(program: Command): void {
                 .map((r: any) => r.account)
                 .filter((r: any) => r.active);
 
-            if (opts.json) {
+            if (program.opts().json) {
                 console.log(JSON.stringify({ success: true, data: active, error: null }));
             } else {
                 if (active.length === 0) {
@@ -703,15 +733,14 @@ export function registerCommands(program: Command): void {
         .command("supply")
         .description("Display the current total token supply")
         .requiredOption("--mint <pubkey>", "Mint address")
-        .option("--json", "Output as JSON")
         .action(async (opts) => {
             const { client, logger } = createClient(program.opts());
             const mint = new PublicKey(opts.mint);
 
             const config = await client.getConfig(mint);
-            const supply = config.totalMinted;
+            const supply = config.totalMinted.sub(config.totalBurned);
 
-            if (opts.json) {
+            if (program.opts().json) {
                 console.log(JSON.stringify({ success: true, data: { supply: supply.toString(), totalMinted: config.totalMinted.toString(), totalBurned: config.totalBurned.toString() }, error: null }));
             } else {
                 console.log(`Total Minted: ${config.totalMinted.toString()}`);
@@ -729,28 +758,46 @@ export function registerCommands(program: Command): void {
         .command("list")
         .description("List all active minters and their quotas")
         .requiredOption("--mint <pubkey>", "Mint address")
-        .option("--json", "Output as JSON")
         .action(async (opts) => {
             const { client } = createClient(program.opts());
             const mint = new PublicKey(opts.mint);
 
-            // Fetch all RoleRecord accounts on-chain and filter for active Minters
-            const allRoles = await (client.program.account as any).roleRecord.all([
-                { memcmp: { offset: 8, bytes: mint.toBase58() } },
+            // The role says who may mint, the quota says how much
+            const byMint = [{ memcmp: { offset: 8, bytes: mint.toBase58() } }];
+            const accounts = client.program.account as any;
+            const [roles, quotas] = await Promise.all([
+                accounts.roleRecord.all(byMint),
+                // The size leaves out accounts from older program versions, which cannot be decoded
+                accounts.minterQuota.all([{ dataSize: accounts.minterQuota.size }, ...byMint]),
             ]);
-            const minterRoles = allRoles
+            const quotaOf = new Map<string, any>(
+                quotas.map((q: any) => [q.account.minter.toBase58(), q.account]),
+            );
+            const minters = roles
                 .map((r: any) => r.account)
-                .filter((r: any) => r.active && Object.keys(r.role)[0] === 'minter');
+                .filter((r: any) => r.active && Object.keys(r.role)[0] === 'minter')
+                .map((r: any) => {
+                    const holder = r.holder.toBase58();
+                    const quota = quotaOf.get(holder);
+                    if (!quota) return { holder, limit: null, used: null, period: null, resetsAt: null };
 
-            if (opts.json) {
-                console.log(JSON.stringify({ success: true, data: minterRoles, error: null }));
+                    const period = Object.keys(quota.period)[0];
+                    const { used, resetsAt } = currentUsage(quota.used, period, quota.periodStart.toNumber());
+                    return { holder, limit: quota.limit.toString(), used: used.toString(), period, resetsAt };
+                });
+
+            if (program.opts().json) {
+                console.log(JSON.stringify({ success: true, data: minters, error: null }));
+            } else if (minters.length === 0) {
+                console.log("No active minters.");
             } else {
-                if (minterRoles.length === 0) {
-                    console.log("No active minters.");
-                } else {
-                    minterRoles.forEach((m: any) => {
-                        console.log(`${m.holder.toBase58()}  limit: ${m.limit?.toString() || 'unlimited'}`);
-                    });
+                for (const m of minters) {
+                    const quota =
+                        m.limit === null ? "no usable quota, cannot mint (run: minters add)"
+                            : m.limit === "0" ? "unlimited"
+                                : `limit: ${m.limit} ${m.period}, used: ${m.used}`
+                                    + (m.resetsAt ? `, resets: ${m.resetsAt}` : "");
+                    console.log(`${m.holder}  ${quota}`);
                 }
             }
         });
@@ -772,13 +819,11 @@ export function registerCommands(program: Command): void {
             const mint = new PublicKey(opts.mint);
             const holder = new PublicKey(address);
 
-            const instructions = await client.updateMinter(
-                mint,
-                keypair.publicKey,
-                holder,
-                new BN(opts.limit),
-                opts.period as QuotaPeriod,
-            );
+            const period = parseQuotaPeriod(opts.period);
+            const instructions = [
+                ...(await client.migrateMinterQuota(mint, keypair.publicKey, holder)),
+                ...(await client.updateMinter(mint, keypair.publicKey, holder, new BN(opts.limit), period)),
+            ];
             const tx = new Transaction().add(...instructions);
             const sig = await sendAndConfirmTransaction(connection, tx, [keypair]);
 
@@ -823,14 +868,13 @@ export function registerCommands(program: Command): void {
             const mint = new PublicKey(opts.mint);
 
             const accounts = await connection.getProgramAccounts(TOKEN_2022_PROGRAM_ID, {
-                filters: [
-                    { dataSize: 165 },
-                    { memcmp: { offset: 0, bytes: mint.toBase58() } },
-                ]
+                filters: [{ memcmp: { offset: 0, bytes: mint.toBase58() } }],
             });
 
             const minBalance = BigInt(opts.minBalance);
             const holders = accounts
+                // Accounts with extensions are longer than 165 bytes and name their type in the next byte
+                .filter(({ account: { data } }) => data.length === 165 || data[165] === AccountType.Account)
                 .map(acc => ({
                     address: acc.pubkey.toString(),
                     balance: BigInt(acc.account.data.readBigUInt64LE ? acc.account.data.readBigUInt64LE(64) : 0),
@@ -901,16 +945,19 @@ export function registerCommands(program: Command): void {
 
     configCmd
         .command("set")
-        .description("Set a configuration value")
-        .option("--rpc-url <url>", "Solana RPC URL")
+        .description("Set configuration values (also takes the global --rpc-url)")
         .option("--keypair-path <path>", "Path to keypair JSON file")
         .option("--program-id <id>", "SSS Token program ID")
+        .option("--hook-program-id <id>", "Transfer hook program ID")
         .option("--mint-address <address>", "Token mint address")
         .action((opts) => {
             const updates: Record<string, string> = {};
-            if (opts.rpcUrl) updates.rpcUrl = opts.rpcUrl;
+            // The global --rpc-url option takes the flag before this command sees it
+            const { rpcUrl } = program.opts();
+            if (rpcUrl) updates.rpcUrl = rpcUrl;
             if (opts.keypairPath) updates.keypairPath = opts.keypairPath;
             if (opts.programId) updates.programId = opts.programId;
+            if (opts.hookProgramId) updates.hookProgramId = opts.hookProgramId;
             if (opts.mintAddress) updates.mintAddress = opts.mintAddress;
 
             if (Object.keys(updates).length === 0) {
@@ -958,24 +1005,4 @@ export function registerCommands(program: Command): void {
                 totalBurned: config.totalBurned.toString(),
             });
         });
-}
-
-/**
- * Parses a role name string to RoleType enum.
- */
-function parseRoleType(role: string): RoleType {
-    const map: Record<string, RoleType> = {
-        minter: RoleType.Minter,
-        burner: RoleType.Burner,
-        pauser: RoleType.Pauser,
-        blacklister: RoleType.Blacklister,
-        seizer: RoleType.Seizer,
-    };
-    const result = map[role.toLowerCase()];
-    if (result === undefined) {
-        throw new Error(
-            `Invalid role: ${role}. Valid roles: ${Object.keys(map).join(", ")}`,
-        );
-    }
-    return result;
 }

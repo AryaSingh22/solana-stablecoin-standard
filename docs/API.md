@@ -49,6 +49,20 @@ Burn tokens from the burner's associated token account.
 }
 ```
 
+### `GET /quota/:minter?mint=<MINT_ADDRESS>`
+Read a minter's quota from the chain. A `limit` of 0 means unlimited. `used` counts the current period only.
+
+**Response Schema (200 OK):**
+```json
+{
+  "minter": "string (base58 pubkey)",
+  "mint": "string (base58 pubkey)",
+  "limit": "5000000",
+  "used": "1000000",
+  "period": "daily"
+}
+```
+
 ---
 
 ## 2. Webhook Service (Port 3002)

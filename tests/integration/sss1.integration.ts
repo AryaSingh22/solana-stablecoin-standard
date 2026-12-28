@@ -39,7 +39,12 @@ const ROLE_BURNER = 2;
 const ROLE_PAUSER = 3;
 
 describe("SSS-1 Integration Test — Full Lifecycle", () => {
-    const provider = anchor.AnchorProvider.env();
+    // Wait for "confirmed", because the token account checks below read at that commitment
+    const env = anchor.AnchorProvider.env();
+    const provider = new anchor.AnchorProvider(env.connection, env.wallet, {
+        commitment: "confirmed",
+        preflightCommitment: "confirmed",
+    });
     anchor.setProvider(provider);
 
     const program = anchor.workspace.SssToken as Program;
@@ -346,6 +351,25 @@ describe("SSS-1 Integration Test — Full Lifecycle", () => {
         const config = await (program.account as any).stablecoinConfig.fetch(configPda);
         expect(config.authority.equals(authority.publicKey)).to.be.true;
         console.log("✅ Step 16: Authority returned to original — SSS-1 lifecycle complete ✅");
+    });
+
+    it("Rejects transferring authority to the current authority (RoleAlreadyActive)", async () => {
+        const [configPda] = findConfigPda();
+        const [masterPda] = findRolePda(authority.publicKey, ROLE_MASTER);
+
+        let error: any;
+        try {
+            await program.methods
+                .transferAuthority(authority.publicKey)
+                .accounts({ authority: authority.publicKey, config: configPda, oldMasterRole: masterPda, newMasterRole: masterPda, systemProgram: SystemProgram.programId })
+                .rpc();
+        } catch (err) {
+            error = err;
+        }
+        expect(error?.error?.errorCode?.code).to.equal("RoleAlreadyActive");
+
+        const role = await (program.account as any).roleRecord.fetch(masterPda);
+        expect(role.active).to.be.true;
     });
 
     // --- Step 17: Verify Final State ---

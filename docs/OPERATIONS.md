@@ -33,15 +33,27 @@ LOG_LEVEL=info
 **Goal:** Deploy a new SSS-2 Compliant stablecoin.
 
 ```bash
+# Save the RPC endpoint and program IDs once
+sss-token config set \
+  --rpc-url https://api.devnet.solana.com \
+  --program-id <PROGRAM_ID> \
+  --hook-program-id <HOOK_PROGRAM_ID>
+
 # Initialize using the CLI
 sss-token init \
-  --preset sss-2 \
+  --preset sss2 \
   --name "Regulated USD" \
   --symbol "RUSD" \
   --decimals 6 \
   --keypair ~/.config/solana/master.json
 
 # Take note of the <MINT_ADDRESS> output for subsequent commands
+```
+
+`init` also registers the accounts that the transfer hook needs. If a mint was created without them, its transfers and seizures fail until you run:
+
+```bash
+sss-token register-hook --mint <MINT_ADDRESS> --keypair ~/.config/solana/master.json
 ```
 
 ---
@@ -51,9 +63,28 @@ sss-token init \
 ### Minting Tokens
 *Requires Minter role and sufficient quota.*
 
+SSS-2 accounts start frozen, and minting to a frozen account fails. Create and thaw the recipient's token account before the first mint:
+
 ```bash
-# Verify quota
-sss-token minters --mint <MINT_ADDRESS>
+spl-token create-account <MINT_ADDRESS> \
+  --owner <RECIPIENT_PUBKEY> \
+  --program-id TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb \
+  --fee-payer ~/.config/solana/master.json
+sss-token thaw --mint <MINT_ADDRESS> --target <RECIPIENT_TOKEN_ACCOUNT> --keypair ~/.config/solana/master.json
+```
+
+```bash
+# Give the minter its role and quota (once, as Master Authority)
+# --period: daily, weekly, monthly or lifetime (default)
+sss-token minters add <MINTER_PUBKEY> \
+  --mint <MINT_ADDRESS> \
+  --limit 5000000 \
+  --period daily \
+  --keypair ~/.config/solana/master.json \
+  --confirm
+
+# Verify quota: limit, used in this period, and when it resets
+sss-token minters list --mint <MINT_ADDRESS>
 
 # Execute mint
 sss-token mint \
@@ -62,6 +93,10 @@ sss-token mint \
   --amount 1000000 \
   --keypair ~/.config/solana/minter.json
 ```
+
+A period starts when the quota is set and lasts 24 hours, 7 days or 30 days. Unused allowance does not carry over. Running `minters add` again sets a new limit and starts a new period.
+
+> **Upgrading a deployment:** quotas created before the program stored a period start cannot mint until they are upgraded. Run `minters add` once for each minter after the redeploy. It upgrades the account as well.
 
 ### Burning Tokens
 *Requires Burner role. Burns tokens from the caller's associated token account.*
@@ -78,24 +113,26 @@ sss-token burn \
 ## 4. Compliance Operations (SSS-2)
 
 ### Freeze an Account
-*Requires Blacklister role.*
+*Requires the Master Authority.*
 
 ```bash
 sss-token freeze \
   --mint <MINT_ADDRESS> \
   --target <USER_TOKEN_ACCOUNT> \
-  --keypair ~/.config/solana/compliance.json
+  --keypair ~/.config/solana/master.json \
+  --confirm
 ```
 
 ### Blacklist a Wallet (Enables Transfer Blocking)
 *Requires Blacklister role.*
 
 ```bash
-sss-token blacklist add \
+sss-token blacklist \
   --mint <MINT_ADDRESS> \
   --target <USER_WALLET_PUBKEY> \
   --reason "OFAC Sanctions List Match - Case #12345" \
-  --keypair ~/.config/solana/compliance.json
+  --keypair ~/.config/solana/compliance.json \
+  --confirm
 ```
 
 ### Seize Assets from Blacklisted Wallet
@@ -105,9 +142,10 @@ sss-token blacklist add \
 sss-token seize \
   --mint <MINT_ADDRESS> \
   --source-authority <TARGET_WALLET_PUBKEY> \
-  --source-token <TARGET_TOKEN_ACCOUNT> \
+  --source <TARGET_TOKEN_ACCOUNT> \
   --treasury <TREASURY_TOKEN_ACCOUNT> \
-  --keypair ~/.config/solana/seizer.json
+  --keypair ~/.config/solana/seizer.json \
+  --confirm
 ```
 
 ---
@@ -121,7 +159,7 @@ sss-token seize \
 ```bash
 sss-token pause \
   --mint <MINT_ADDRESS> \
-  --keypair ~/.config/solana/master.json
+  --keypair ~/.config/solana/pauser.json
 ```
 *(Resume later using `sss-token unpause`)*
 
@@ -133,7 +171,8 @@ sss-token pause \
 sss-token transfer-authority \
   --mint <MINT_ADDRESS> \
   --new-authority <NEW_SAFE_WALLET_PUBKEY> \
-  --keypair ~/.config/solana/compromised-master.json
+  --keypair ~/.config/solana/compromised-master.json \
+  --confirm
 ```
 
 ---

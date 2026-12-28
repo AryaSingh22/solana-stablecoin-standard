@@ -24,5 +24,18 @@ wallet = "./test-keypair.json"
 [test]
 startup_wait = 10000
 
+# Quota accounts for tests/unit/quota.test.ts, written by tests/fixtures/generate.js
+[[test.validator.account]]
+address = "6wiLwqDa4gsU71ZrWnmmkUs9xCzMrY5kHL4B19hqoHRy"
+filename = "tests/fixtures/quota-period-over.json"
+
+[[test.validator.account]]
+address = "7vBspHpRZWvXMnwFfrUWs3VxW55TXRbtGMB6LuucAgRD"
+filename = "tests/fixtures/quota-old-layout.json"
+
+[[test.validator.account]]
+address = "7S5VjMMytSEsPrqqG3uVsSTC7RngULzyjtzj2uV7Skdp"
+filename = "tests/fixtures/quota-old-layout-2.json"
+
 [scripts]
 test = "yarn run ts-mocha -p ./tsconfig.json -t 1000000 tests/**/*.ts"

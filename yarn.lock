@@ -776,16 +776,6 @@
     "@solana/web3.js" "^1.95.0"
     zod "^3.22.0"
 
-"@stbr/sss-token@file:sdk":
-  version "0.1.0"
-  dependencies:
-    "@coral-xyz/anchor" "^0.30.1"
-    "@solana/spl-token" "^0.4.0"
-    "@solana/web3.js" "^1.95.0"
-    bs58 "^5.0.0"
-    fastify "5.7.4"
-    mocha "5.0.5"
-
 "@swc/helpers@^0.5.11":
   version "0.5.18"
   resolved "https://registry.npmjs.org/@swc/helpers/-/helpers-0.5.18.tgz"

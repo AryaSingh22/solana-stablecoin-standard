@@ -1,0 +1,14 @@
+{
+  "pubkey": "7S5VjMMytSEsPrqqG3uVsSTC7RngULzyjtzj2uV7Skdp",
+  "account": {
+    "lamports": 1517280,
+    "data": [
+      "KhUb2TFS5lmKiOPddAnxlf1S2y08ul1yymcJvx2UEhvzdIgBtA9vXMqTrBcFGHBx1nuDx/8O/oEI6OxFMFdddyaHkzPb2r586AMAAAAAAABYAgAAAAAAAAD+",
+      "base64"
+    ],
+    "owner": "HLvhfKVfGfKXVNS9tZ1q7SNS4w9mQmcjre758QFhbZDZ",
+    "executable": false,
+    "rentEpoch": 0,
+    "space": 90
+  }
+}

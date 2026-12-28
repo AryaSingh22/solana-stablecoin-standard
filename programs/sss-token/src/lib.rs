@@ -98,6 +98,13 @@ pub mod sss_token {
         instructions::roles::handler_update_minter(ctx, minter, limit, period)
     }
 
+    /// Upgrades a minter quota account that was created before quotas had a period start.
+    ///
+    /// Anyone can call. Keeps the limit, used amount and period.
+    pub fn migrate_minter_quota(ctx: Context<MigrateMinterQuota>) -> Result<()> {
+        instructions::roles::handler_migrate_minter_quota(ctx)
+    }
+
     /// Creates or updates a role for a given key.
     ///
     /// Only MasterAuthority can call. Cannot grant MasterAuthority (use transfer_authority).

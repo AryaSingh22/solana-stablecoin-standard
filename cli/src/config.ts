@@ -68,12 +68,17 @@ export function loadConfig(overrides?: Partial<CLIConfig>): CLIConfig {
     if (process.env.SSS_KEYPAIR_PATH)
         envConfig.keypairPath = process.env.SSS_KEYPAIR_PATH;
 
+    // Options left out on the command line are undefined and must not hide other values
+    const givenOverrides = Object.fromEntries(
+        Object.entries(overrides ?? {}).filter(([, value]) => value !== undefined),
+    );
+
     // Merge with precedence: overrides > env > file > defaults
     return {
         ...DEFAULTS,
         ...fileConfig,
         ...envConfig,
-        ...overrides,
+        ...givenOverrides,
     };
 }
 

@@ -12,6 +12,10 @@ import * as os from "os";
 import * as path from "path";
 import { loadConfig, saveConfig, CLIConfig } from "../src/config";
 import { PublicKey } from "@solana/web3.js";
+import { Command } from "commander";
+import { QuotaPeriod, RoleType } from "@stbr/sss-token";
+import { registerCommands } from "../src/commands";
+import { parsePreset, parseQuotaPeriod, parseRoleType } from "../src/parse";
 
 // Use a temp directory for config tests
 const TEST_CONFIG_DIR = path.join(os.tmpdir(), ".sss-token-test-" + Date.now());
@@ -49,6 +53,13 @@ describe("CLI Config Management", () => {
     it("loadConfig sets correct default keypair path", () => {
         const config = loadConfig({});
         expect(config.keypairPath).toContain("id.json");
+    });
+
+    it("loadConfig ignores undefined overrides", () => {
+        const config = loadConfig({ rpcUrl: undefined, keypairPath: undefined });
+        expect(config).toEqual(loadConfig({}));
+        expect(config.rpcUrl).toBeDefined();
+        expect(config.keypairPath).toBeDefined();
     });
 
     it("loadConfig merges overrides over defaults", () => {
@@ -95,19 +106,47 @@ describe("CLI Input Validation", () => {
 });
 
 describe("CLI Preset Handling", () => {
+    const init = (...args: string[]) => {
+        const program = new Command().option("--rpc-url <url>").option("--keypair <path>");
+        registerCommands(program);
+        return program.parseAsync(["node", "sss-token", "init", "--name", "USD", "--symbol", "USD", ...args]);
+    };
+
     it("sss1 is the default preset", () => {
-        const preset = "sss1";
-        expect(preset).toBe("sss1");
+        const program = new Command();
+        registerCommands(program);
+        const initCommand = program.commands.find((c) => c.name() === "init");
+        expect(initCommand?.opts().preset).toBe("sss1");
     });
 
-    it("sss2 preset is recognized", () => {
-        const preset = "sss2";
-        expect(["sss1", "sss2"]).toContain(preset);
+    it("known presets are accepted", () => {
+        expect(parsePreset("sss1")).toBe("sss1");
+        expect(parsePreset("SSS2")).toBe("sss2");
     });
 
-    it("unknown preset should be rejected", () => {
-        const preset = "sss99";
-        expect(["sss1", "sss2"]).not.toContain(preset);
+    it("init rejects an unknown preset instead of creating an SSS-1 token", async () => {
+        await expect(init("--preset", "sss-2")).rejects.toThrow("Unknown preset: sss-2");
+    });
+
+    it("init rejects an unknown preset from a custom config", async () => {
+        const file = path.join(os.tmpdir(), `sss-token-preset-${process.pid}.json`);
+        fs.writeFileSync(file, JSON.stringify({ name: "USD", symbol: "USD", preset: "compliance" }));
+        try {
+            await expect(init("--custom", file)).rejects.toThrow("Unknown preset: compliance");
+        } finally {
+            fs.unlinkSync(file);
+        }
+    });
+
+    it("parses quota periods and rejects unknown ones", () => {
+        expect(parseQuotaPeriod("daily")).toBe(QuotaPeriod.Daily);
+        expect(parseQuotaPeriod("lifetime")).toBe(QuotaPeriod.Lifetime);
+        expect(() => parseQuotaPeriod("fortnightly")).toThrow("Unknown quota period");
+    });
+
+    it("parses roles and rejects unknown ones", () => {
+        expect(parseRoleType("Seizer")).toBe(RoleType.Seizer);
+        expect(() => parseRoleType("constructor")).toThrow("Unknown role");
     });
 
     it("init command parses custom config from JSON", () => {
@@ -193,10 +232,6 @@ describe("CLI Status/Supply Output", () => {
         expect(() => new PublicKey(programId)).not.toThrow();
     });
 
-    it("status outputs preset name", () => {
-        const preset = "sss-2";
-        expect(["sss-1", "sss-2"]).toContain(preset);
-    });
 });
 
 describe("CLI Audit Log", () => {
@@ -241,12 +276,6 @@ describe("CLI Audit Log", () => {
 });
 
 describe("CLI Error Handling", () => {
-    it("unknown preset is detected", () => {
-        const known = ["sss1", "sss2"];
-        const input = "unknown";
-        expect(known.includes(input)).toBe(false);
-    });
-
     it("missing required arg is detected", () => {
         const opts = { mint: undefined };
         expect(opts.mint).toBeUndefined();

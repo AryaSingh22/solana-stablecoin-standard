@@ -117,6 +117,8 @@ export interface MinterQuota {
     period: QuotaPeriod;
     /** PDA bump seed. */
     bump: number;
+    /** Unix timestamp at which the current period started. */
+    periodStart: BN;
 }
 
 /**
